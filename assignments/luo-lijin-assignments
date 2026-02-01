@@ -1,0 +1,262 @@
+---
+title: "ST5209/X Assignment 1"
+author: "Luo Lijin"
+format: pdf
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+# Global chunk options are already set via the YAML above.
+```
+
+# Question 1 (Quarto)
+
+## (a) Code chunk that imports tidyverse and fpp3
+
+```{r}
+library(tidyverse)
+library(fpp3)
+```
+
+## (b) Modify the chunk so package startup messages/conflicts are hidden
+
+```{r}
+#| message: false
+#| warning: false
+library(tidyverse)
+library(fpp3)
+```
+
+## (c) Modify the chunk so it is executed but no code is shown in the PDF
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+library(tidyverse)
+library(fpp3)
+```
+
+## (d) Print your name beneath the title
+
+This is done by setting the `author:` field in the YAML header to **Luo Lijin** (see the top of this document).
+
+# Question 2 (Livestock)
+
+Consider the `aus_livestock` dataset in `fpp3`.
+
+## (a) Extract pigs slaughtered in Victoria from Jul 1972 to Dec 2018
+
+```{r}
+pigs_vic <- aus_livestock |>
+  filter(Animal == "Pigs", State == "Victoria") |>
+  filter_index(yearmonth("1972 Jul") ~ yearmonth("2018 Dec")) |>
+  select(Month, Count)
+
+pigs_vic
+```
+
+## (b) Time plot
+
+```{r}
+pigs_vic |> autoplot(Count) +
+  labs(title = "Monthly pigs slaughtered in Victoria",
+       y = "Number slaughtered")
+```
+
+# Question 3 (Beer production)
+
+Consider the `aus_production` dataset. We study beer production.
+
+## (a) Time plot
+
+```{r}
+aus_production |> autoplot(Beer) +
+  labs(title = "Australian beer production", y = "Megalitres")
+```
+
+## (b) Describe the observed trend
+
+Beer production shows a long-run decline (after earlier higher levels), with noticeable cyclical variation around that trend.
+
+## (c) Seasonal plot
+
+```{r}
+aus_production |> gg_season(Beer) +
+  labs(title = "Seasonal plot: Beer production", y = "Megalitres")
+```
+
+## (d) Period of seasonality
+
+The series is quarterly, so the seasonal period is **4** (four quarters per year).
+
+## (e) Seasonal behaviour
+
+The seasonal pattern repeats by quarter: production is typically highest towards the end of the year (holiday/summer demand) and lowest earlier in the year.
+
+# Question 4 (Pelts)
+
+Consider the `pelt` dataset (Hare and Lynx furs, 1845-1935).
+
+## (a) Plot both series on the same axes
+
+```{r}
+pelt_long <- pelt |>
+  pivot_longer(cols = c(Hare, Lynx),
+               names_to = "Species",
+               values_to = "Pelts")
+
+pelt_long |> ggplot(aes(x = Year, y = Pelts, colour = Species)) +
+  geom_line() +
+  labs(title = "Hudson Bay Company pelts: Hare vs Lynx",
+       y = "Number of pelts")
+```
+
+## (b) What happens with `gg_season()` on Lynx? Why the error?
+
+```{r}
+# This will error because the data are annual (no within-year season).
+# pelt |> gg_season(Lynx)
+```
+
+`gg_season()` is designed for seasonal data where “seasons” occur within each year (e.g., months or quarters).  
+Here the index is annual (`Year`), so there is no well-defined within-year seasonal cycle to compute, which produces the error.
+
+## (c) Lag plot with the first 20 lags; identify strong correlations
+
+```{r}
+pelt |> gg_lag(Lynx, lags = 1:20) +
+  labs(title = "Lag plots for Lynx pelts (first 20 lags)")
+```
+
+The strongest positive correlations typically appear around lags near the cycle length (about 10 years), while strong negative correlations occur around roughly half that cycle (about 5 years). This matches the repeating boom-bust pattern visible in the time plot.
+
+## (d) Guess the seasonality period from the lag plot
+
+A reasonable guess for the cycle (“seasonality”) period is **about 10 years**.
+
+## (e) Use `gg_custom_season()` with the guessed period; does it suggest seasonality?
+
+```{r}
+# Load gg_custom_season() (course utility)
+if (file.exists("../_code/plot_util.R")) {
+  source("../_code/plot_util.R")
+} else if (file.exists("plot_util.R")) {
+  source("plot_util.R")
+}
+
+pelt |> gg_custom_season(y = Lynx, period = 10) +
+  labs(title = "Custom seasonal plot for Lynx pelts (period = 10)",
+       y = "Number of pelts")
+```
+
+The plot suggests a *quasi-periodic* cycle rather than stable seasonality: peaks and troughs do not align perfectly across iterations, and the amplitude varies substantially. This indicates cyclical behaviour, not a fixed seasonal pattern.
+
+# Question 5 (Box-Cox, Q3.3 in FPP)
+
+A Box-Cox transformation is mainly useful when the variance (or seasonal amplitude) changes systematically with the level of the series. For `canadian_gas`, the main issue is the *changing seasonal shape* over time (partly due to calendar effects such as different month lengths), rather than a simple level-dependent variance. As a result, applying Box-Cox changes the scale but does not simplify the underlying pattern, so it is unhelpful.
+
+# Question 6 (Decomposition with outliers, Q3.7 in FPP)
+
+Consider the last five years of quarterly gas production:
+
+```{r}
+gas <- tail(aus_production, 5*4) |> select(Gas)
+gas
+```
+
+## (a) Plot the time series; comment on seasonality/trend-cycle
+
+```{r}
+gas |> autoplot(Gas) +
+  labs(title = "Last five years of gas production", y = "Gas")
+```
+
+There is clear quarterly seasonality. Over just five years, any trend-cycle is relatively mild compared to the seasonal swings.
+
+## (b) Classical multiplicative decomposition
+
+```{r}
+gas_dcmp <- gas |> model(classical_decomposition(Gas, type = "multiplicative"))
+components(gas_dcmp)
+```
+
+## (c) Do results support (a)?
+
+Yes. The decomposition separates a stable quarterly seasonal component and a smoother trend-cycle, consistent with the plot in (a).
+
+## (d) Compute and plot seasonally adjusted data
+
+```{r}
+gas_components <- components(gas_dcmp)
+
+gas_components |> autoplot(season_adjust) +
+  labs(title = "Seasonally adjusted gas production", y = "Seasonally adjusted Gas")
+```
+
+## (e) Add an outlier (middle of series) and recompute; effect on seasonally adjusted data
+
+```{r}
+gas_outlier <- gas |>
+  mutate(Gas = if_else(Quarter == yearquarter("2007 Q4"), Gas + 300, Gas))
+
+gas_dcmp_outlier <- gas_outlier |>
+  model(classical_decomposition(Gas, type = "multiplicative"))
+
+components(gas_dcmp_outlier) |> autoplot() +
+  labs(title = "Classical decomposition with an outlier")
+```
+
+With classical decomposition, a single outlier can distort the estimated trend-cycle (and thus the seasonally adjusted series), producing an exaggerated spike and potentially affecting neighbouring periods via the moving-average trend estimate.
+
+## (f) Outlier near the end vs in the middle
+
+An outlier near the end typically has a larger impact on the final part of the estimated trend-cycle because moving averages have fewer observations to “balance” the anomaly near the boundary. Consequently, the seasonally adjusted values near the end can be more noticeably distorted than a comparable outlier placed in the middle.
+
+# Question 7 (STL decomposition, Q3.10 in FPP)
+
+Consider the `canadian_gas` dataset.
+
+## (a) STL decomposition
+
+```{r}
+gas_stl <- canadian_gas |>
+  model(STL(Volume))
+
+gas_stl_components <- components(gas_stl)
+gas_stl_components
+```
+
+```{r}
+gas_stl_components |> autoplot() +
+  labs(title = "STL decomposition of Canadian gas production")
+```
+
+## (b) How does the seasonal shape change over time?
+
+```{r}
+gas_stl_components |> gg_season(season_year) +
+  labs(title = "Seasonal component over time (STL)", y = "Seasonal component")
+```
+
+The seasonal shape is not constant: both the amplitude and the month-to-month pattern evolve over the decades, indicating changing seasonality rather than a fixed repeating seasonal profile.
+
+## (c) Calendar adjustment + STL again; effect on seasonal shape
+
+```{r}
+gas_caladj <- canadian_gas |>
+  mutate(Volume_per_day = Volume / lubridate::days_in_month(Month))
+
+gas_caladj_stl <- gas_caladj |>
+  model(STL(Volume_per_day))
+
+components(gas_caladj_stl) |> autoplot() +
+  labs(title = "STL after calendar adjustment (per day)", y = "")
+```
+
+After adjusting for month length (a calendar effect), the seasonal component typically becomes more stable and interpretable, because variation due purely to different numbers of days per month has been removed.
